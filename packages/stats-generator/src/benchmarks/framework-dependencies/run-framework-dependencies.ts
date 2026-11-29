@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { FrameworkConfig, PackageJson } from '../../types.ts'
 import { packagesDir } from '../../utils/paths.ts'
+import { countAstroCompiledDependencies } from './count-astro-compiled-dependencies.ts'
 import { countNextCompiledDependencies } from './count-next-compiled-dependencies.ts'
 
 function countCompiledDependencies(
@@ -12,7 +13,7 @@ function countCompiledDependencies(
     case 'baseline-html':
       return 0
     case 'astro':
-      return 0
+      return countAstroCompiledDependencies(frameworkDir)
     case 'next':
       return countNextCompiledDependencies(frameworkDir)
     case 'nuxt':
