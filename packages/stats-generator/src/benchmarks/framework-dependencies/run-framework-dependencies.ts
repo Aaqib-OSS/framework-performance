@@ -4,11 +4,13 @@ import type { FrameworkConfig, PackageJson } from '../../types.ts'
 import { packagesDir } from '../../utils/paths.ts'
 import { countAstroCompiledDependencies } from './count-astro-compiled-dependencies.ts'
 import { countNextCompiledDependencies } from './count-next-compiled-dependencies.ts'
+import { countNuxtCompiledDependencies } from './count-nuxt-compiled-dependencies.ts'
 import { countVoidCompiledDependencies } from './count-void-compiled-dependencies.ts'
 
 function countCompiledDependencies(
   frameworkName: string,
   frameworkDir: string,
+  packageJson: PackageJson,
 ): number {
   switch (frameworkName) {
     case 'baseline-html':
@@ -18,7 +20,7 @@ function countCompiledDependencies(
     case 'next':
       return countNextCompiledDependencies(frameworkDir)
     case 'nuxt':
-      return 0
+      return countNuxtCompiledDependencies(packageJson)
     case 'pracht':
       return 0
     case 'react-router':
@@ -54,7 +56,7 @@ export function runFrameworkDependencies(
 
   return {
     coreCompiled: {
-      value: countCompiledDependencies(name, frameworkDir),
+      value: countCompiledDependencies(name, frameworkDir, packageJson),
       unit: 'count',
     },
     coreDev: {
