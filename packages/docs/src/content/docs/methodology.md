@@ -498,7 +498,8 @@ the Chrome trace that Lighthouse records for the interaction step.
 - The total includes each resource category once. Lighthouse's third-party row
   overlaps those categories and is excluded from the stacks.
 - Asset compression is enabled for Nuxt, SolidStart, and TanStack Start through
-  Nitro. Other frameworks retain their default production build settings.
+  Nitro. Void 1.13+ precompresses client assets by default on Node. Other
+  frameworks retain their default production build settings.
 
 ### Server Side Throughput Tests
 
