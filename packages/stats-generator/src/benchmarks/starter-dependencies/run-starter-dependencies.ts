@@ -4,7 +4,7 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getPackageJsonDeps } from '../../utils/package-metadata.ts'
 import { packagesDir } from '../../utils/paths.ts'
-import { countTransitiveDependencies } from '../../utils/pnpm-lockfile.ts'
+import { getDependencyGraph } from '../../utils/pnpm-lockfile.ts'
 
 async function getInstallSize(directory: string) {
   const files = await new fdir()
@@ -33,7 +33,7 @@ export async function runStarterDependencies(packageName: string) {
   }).parse({
     starterDev: { value: Object.keys(devDependencies).length },
     starterProd: { value: Object.keys(dependencies).length },
-    starterTransitive: { value: countTransitiveDependencies(lockfile) },
+    starterTransitive: { value: getDependencyGraph(lockfile).transitiveCount },
     starterDependencyInstallSize: {
       value: await getInstallSize(join(starterDir, 'node_modules')),
     },

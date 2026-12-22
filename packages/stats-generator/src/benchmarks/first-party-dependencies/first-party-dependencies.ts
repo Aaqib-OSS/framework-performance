@@ -1,11 +1,12 @@
+import { DependencyCountBenchmark } from '@framework-performance/results/benchmark-schemas'
 import { join } from 'node:path'
+import { isValid as isValidVersion } from 'verkit'
 import { packagesDir } from '../../utils/paths.ts'
 import { getPackageJsonDeps } from '../../utils/package-metadata.ts'
 import { readJsonFile } from '../../utils/files.ts'
 import type { PackageJson } from '../../types.ts'
 import {
-  countTransitiveDependencies,
-  parseStarterLockfile,
+  getDependencyGraph,
   type DependencySection,
 } from '../../utils/pnpm-lockfile.ts'
 
@@ -63,6 +64,8 @@ export function validateFirstPartyDependencyManifest(
         errors.push(
           `${section}.${name} is ${version}; starter has ${starterVersion ?? 'no matching entry'}`,
         )
+      } else if (!isValidVersion(version)) {
+        errors.push(`${section}.${name} must use an exact version`)
       }
     }
   }
@@ -91,36 +94,21 @@ export function getFirstPartyDependencyManifest(
   return manifest as PackageJson
 }
 
-/** Count the resolved graph reachable from the selected direct dependencies. */
 export function getFirstPartyDependencyStats(
   manifest: PackageJson,
   lockfileContent: string,
 ) {
-  const { importer } = parseStarterLockfile(lockfileContent)
-
-  const roots: string[] = []
-  for (const section of DEPENDENCY_SECTIONS) {
-    for (const [name, specifier] of Object.entries(manifest[section] ?? {})) {
-      const resolved = importer[section]?.[name]
-      if (!resolved || resolved.specifier !== specifier) {
-        throw new Error(`Lockfile is out of sync for ${section}.${name}`)
-      }
-      roots.push(name)
-    }
-  }
-
-  return {
-    productionDependencyCount: {
-      value: Object.keys(manifest.dependencies ?? {}).length,
-      unit: 'count',
-    },
-    developmentDependencyCount: {
+  return DependencyCountBenchmark.pick({
+    firstPartyDev: true,
+    firstPartyProd: true,
+    firstPartyTransitive: true,
+  }).parse({
+    firstPartyProd: { value: Object.keys(manifest.dependencies ?? {}).length },
+    firstPartyDev: {
       value: Object.keys(manifest.devDependencies ?? {}).length,
-      unit: 'count',
     },
-    transitiveDependencyCount: {
-      value: countTransitiveDependencies(lockfileContent, roots),
-      unit: 'count',
+    firstPartyTransitive: {
+      value: getDependencyGraph(lockfileContent).transitiveCount,
     },
-  }
+  })
 }
