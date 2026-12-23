@@ -1,5 +1,4 @@
-import { BrowserBaselineBenchmark } from '@framework-performance/results/benchmark-schemas'
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import {
@@ -9,17 +8,29 @@ import {
   detectFeatures,
   yearOf,
 } from 'baseline-detector'
-import { findBrowserFiles } from '../shared/browser-build-files.ts'
+import { startBenchmarkServer } from '../../app-servers/benchmark-server.ts'
+import { getHost } from '../../app-servers/common.ts'
+import {
+  browserBuildPath,
+  findBrowserFiles,
+} from '../shared/browser-build-files.ts'
+
+import type { TestConfig } from '../../types.ts'
+
+const BASELINE_HOST = getHost()
+const BASELINE_PORT = 3004
 
 const SOURCE_FILE_GLOB = '**/*.{js,jsx,mjs,cjs,ts,mts,cts,tsx,vue,svelte,css}'
-// Browsers skip these CSS features without breaking the page.
-const SAFE_CSS_FEATURE_IDS = [
+// Browsers skip these features without breaking the page.
+const SAFE_FEATURE_IDS = [
   'cursor',
   'resize',
   'font-family-ui',
   'clip',
   'font-metric-overrides',
   'background-clip-text',
+  'fetch-priority',
+  'display-contents',
 ]
 
 async function stageBrowserBuildFiles(buildOutputPath: string) {
@@ -41,14 +52,19 @@ async function stageBrowserBuildFiles(buildOutputPath: string) {
   }
 }
 
-export async function runBrowserBaseline(
+/** Scans the browser build files, and the HTML the server sent if given. */
+export async function scanBaselineFeatures(
   packageName: string,
   buildOutputPath: string,
+  servedHtml?: string,
 ) {
   const { scanDir, copiedFileCount } =
     await stageBrowserBuildFiles(buildOutputPath)
 
   try {
+    if (servedHtml !== undefined)
+      await writeFile(join(scanDir, 'index.html'), servedHtml)
+
     console.info(
       `Scanning browser baseline features in ${packageName} build output...\n`,
     )
@@ -56,17 +72,23 @@ export async function runBrowserBaseline(
     console.info(`  Staged ${copiedFileCount} browser source file(s).`)
 
     const featuresByFile = await detectFeatures({ cwd: scanDir })
-    // These starters bundle optional Temporal serialization support (devalue
-    // in Nuxt/SvelteKit, seroval in TanStack Start). Their application code
-    // does not serialize Temporal values, so this is not a browser requirement.
+    // These packages bundle optional Temporal serialization support (devalue in
+    // Nuxt/SvelteKit/Void, seroval in Solid/TanStack Start). Their application
+    // code does not serialize Temporal values, so this is not a browser
+    // requirement.
     const ignoredFeatureIds = [
       'starter-nuxt',
       'starter-sveltekit',
       'starter-tanstack-start-react',
       'starter-void',
+      'app-nuxt',
+      'app-solid',
+      'app-sveltekit',
+      'app-tanstack-start-react',
+      'app-void',
     ].includes(packageName)
-      ? [...SAFE_CSS_FEATURE_IDS, 'temporal']
-      : SAFE_CSS_FEATURE_IDS
+      ? [...SAFE_FEATURE_IDS, 'temporal']
+      : SAFE_FEATURE_IDS
     for (const features of featuresByFile.values()) {
       for (const feature of features) {
         if (ignoredFeatureIds.includes(feature.id)) features.delete(feature)
@@ -83,9 +105,7 @@ export async function runBrowserBaseline(
       featureIds.length === 0
         ? null
         : detectBaselineTargetForFeatures(featuresByFile)
-    const stats = BrowserBaselineBenchmark.parse({
-      project: 'starter',
-      name: 'browserBaseline',
+    const stats = {
       baselineStatus: target?.status ?? null,
       baselineYear:
         target === null ? null : detectBaselineYearForFeatures(featuresByFile),
@@ -96,7 +116,7 @@ export async function runBrowserBaseline(
         status: baselineStatusOf(id),
         year: yearOf(id),
       })),
-    })
+    }
 
     const label =
       stats.baselineStatus === null
@@ -113,4 +133,40 @@ export async function runBrowserBaseline(
   } finally {
     await rm(scanDir, { recursive: true, force: true })
   }
+}
+
+async function fetchServedHtml(project: TestConfig, path: string) {
+  if (!project.serveScript) {
+    throw new Error(`Serve script is not configured for ${project.package}`)
+  }
+
+  const killServer = await startBenchmarkServer(
+    { package: project.package, serveScript: project.serveScript },
+    { host: BASELINE_HOST, port: BASELINE_PORT, readinessPath: path },
+  )
+  try {
+    const response = await fetch(
+      `http://${BASELINE_HOST}:${BASELINE_PORT}${path}`,
+    )
+    if (!response.ok) {
+      throw new Error(`${path} responded with ${response.status}`)
+    }
+    return await response.text()
+  } finally {
+    await killServer()
+  }
+}
+
+/** Scans a project's browser build, and the HTML it serves at `pagePath` if given. */
+export async function runBrowserBaseline(
+  project: TestConfig,
+  pagePath?: string,
+) {
+  return scanBaselineFeatures(
+    project.package,
+    browserBuildPath(project.package, project),
+    pagePath === undefined
+      ? undefined
+      : await fetchServedHtml(project, pagePath),
+  )
 }
